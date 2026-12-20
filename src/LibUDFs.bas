@@ -126,12 +126,13 @@ Private Function MakeAsyncCall()
     If Not IsFormConnected(m_asyncForm) Then
         Set m_asyncForm = New AsyncFormCall
         #If Mac = 0 Then
+            hWnd = 0
             IUnknown_GetWindow m_asyncForm, VarPtr(hWnd)
         #End If
     End If
     m_asyncForm.EnableCall = True
     #If Mac = 0 Then
-        PostMessage hWnd, WM_DESTROY, 0, 0
+        If hWnd <> 0 Then PostMessage hWnd, WM_DESTROY, 0, 0
     #End If
 End Function
 Private Function IsFormConnected(ByVal obj As Object) As Boolean
@@ -148,7 +149,7 @@ Private Sub InterruptCalculation()
     Const MOUSEEVENTF_HWHEEL = &H1000 'Horizontal Wheel Scroll
     Static GInput(0 To 1) As GENERALINPUT
     '
-    If GInput(0).dwType = 0 Then
+    If GInput(0).mi.dwFlags = 0 Then
         GInput(0).dwType = INPUT_MOUSE
         GInput(0).mi.dwFlags = MOUSEEVENTF_HWHEEL
         GInput(0).mi.mouseData = 1 'Horizontal scroll must be different from 0 _
@@ -170,28 +171,18 @@ Public Sub FastCalculate()
     If IsFormConnected(m_asyncForm) Then m_asyncForm.EnableCall = False
     '
     Dim cKey As XlEnableCancelKey: cKey = Application.EnableCancelKey
-    Dim pendingTries As Long:      pendingTries = 3
     Dim calculatingTries As Long:  calculatingTries = 3
     '
     On Error Resume Next
     Application.Cursor = xlWait
     Application.EnableCancelKey = xlDisabled
-    If Application.CalculationState = xlDone Then
-        Application.Calculate 'Jan-2025 - Fix Application.CalculationState bug
-    End If
-    Do While Application.CalculationState <> xlDone
-        DoEvents
-        If Application.CalculationState = xlPending Then
-            If m_lastCaller Is Nothing Then Exit Do
-            If pendingTries = 0 Then Exit Do
-            '
-            m_lastCaller.Dirty
-            pendingTries = pendingTries - 1
-        ElseIf Application.CalculationState = xlCalculating Then
-            If calculatingTries = 0 Then Exit Do
-            calculatingTries = calculatingTries - 1
-        End If
-    Loop
+    Do
+        If m_lastCaller Is Nothing Then DoEvents _
+                                   Else m_lastCaller.Dirty
+        calculatingTries = calculatingTries - 1
+    Loop Until (Application.CalculationState = xlDone _
+            And Application.Ready) Or (calculatingTries = 0)
+    If calculatingTries = 0 Then Application.Calculate
     Application.Cursor = xlDefault
     Application.EnableCancelKey = cKey
     On Error GoTo 0
